@@ -120,6 +120,8 @@ python -m unittest discover -s tests -v
 
 Extracted from the admission-control design described in [Stopping a 53M-Token Agent Runaway: Context Firewalls and Pre-Spawn Admission Control](https://charlesmcgowen.github.io/blog/context-firewalls-and-pre-spawn-admission-control/).
 
+For a runnable concurrency experiment and an interactive demonstration, see [How to Share a Token Budget Between Parallel AI Agents in Python](https://charlesmcgowen.github.io/blog/parallel-ai-agent-token-budget-python/).
+
 ## License
 
 MIT
