@@ -13,21 +13,23 @@ Multi-agent loops rarely run away because of a single prompt; they compound acro
 `agent-budget-gate` puts a single process-safe SQLite WAL (`BEGIN IMMEDIATE`) gate in front of sub-agent spawns with **zero external dependencies** (pure Python 3.10+ standard library):
 
 - **Handoff size firewall:** Blocks raw transcript dumps and rejects handoffs over `max_handoff_chars` (default `3,200` chars).
-- **Atomic token reservations:** Reserves `estimated_tokens` against both `per_worker_cap_tokens` and `run_cap_tokens` *before* an LLM call starts, reconciles `actual_tokens` on completion, and automatically expires stale leases if a worker process crashes.
+- **Atomic token reservations:** Reserves `estimated_tokens` against both `per_worker_cap_tokens` and `run_cap_tokens` *before* an LLM call starts and reconciles `actual_tokens` on completion. Reservations have a time limit and can expire even if the worker is still running.
 - **Canonical SHA-256 task deduplication:** Hashes `(run_id, task_type, canonical_inputs)` and rejects duplicate in-flight or completed tasks without spending tokens (while allowing retries if an earlier attempt failed and released its reservation).
 - **Read-only concurrency cap:** Caps concurrent `read_only=True` workers per run (default `1`).
 
 ## Installation
 
 ```bash
-pip install agent-budget-gate
+git clone https://github.com/CharlesMcGowen/agent-budget-gate.git
+cd agent-budget-gate
+python -m pip install .
 ```
 
 ## Quickstart (Python)
 
 ### Context-manager API (recommended)
 
-`gate.guard(...)` reserves budget before the LLM call, settles actual usage on exit, and **automatically releases** the reservation if your worker raises an exception:
+`gate.guard(...)` reserves budget before the LLM call and settles recorded usage on exit. If an exception escapes without nonzero usage recorded, it releases the reservation as a zero-usage failure. When a call may have incurred an unknown charge, track it separately and reconcile it before reusing that capacity:
 
 ```python
 from agent_budget_gate import BudgetGate
@@ -75,11 +77,14 @@ if decision.allowed:
     try:
         actual_tokens = execute_worker(decision.handoff)
     except Exception:
-        gate.release(decision.reservation_id)
+        # Reconcile any billable usage before releasing the reservation.
+        # A later gate operation can expire it when its lease ends.
         raise
     else:
         gate.settle(decision.reservation_id, actual_tokens=actual_tokens)
 ```
+
+Use `release()` only when the reservation is known to have incurred no usage. A token estimate is not a provider-enforced limit. Bound requests and reconcile retries, failures, and provider usage separately. SQLite WAL is intended for cooperating processes on the same host.
 
 ## Quickstart (CLI)
 
